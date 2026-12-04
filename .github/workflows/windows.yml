@@ -31,6 +31,7 @@ jobs:
         run: |
           $p = Start-Process dist/Claudito.exe -PassThru -ArgumentList `
             '--prueba','16','--captura','prueba-ventana.png','--log','prueba.log','--amigo','--accion','forecast','--accion','juggle','--accion','termcode'
+          $null = $p.Handle    # sin leer el handle, ExitCode puede quedar vacío
           Start-Sleep -Seconds 9
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -40,7 +41,7 @@ jobs:
           $p.WaitForExit(30000) | Out-Null
           if (-not $p.HasExited) { $p.Kill(); throw "Claudito no terminó la prueba" }
           Get-Content prueba.log -ErrorAction SilentlyContinue
-          if ($p.ExitCode -ne 0) { throw "Claudito salió con código $($p.ExitCode) (2 = avisos de QML, 3 = errores de Python)" }
+          if ($p.ExitCode -ne 0) { throw "Claudito salió con código $($p.ExitCode) (2 = avisos de QML/red, 3 = errores de Python, 4 = sin clima)" }
 
       - uses: actions/upload-artifact@v4
         if: always()

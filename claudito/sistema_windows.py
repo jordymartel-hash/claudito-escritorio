@@ -12,7 +12,6 @@ if ES_WINDOWS:
 
     user32 = ctypes.windll.user32
     GWL_EXSTYLE = -20
-    WS_EX_LAYERED = 0x00080000
     WS_EX_TRANSPARENT = 0x00000020
     WS_EX_TOOLWINDOW = 0x00000080        # sin botón en la barra de tareas ni en Alt+Tab
     WS_EX_NOACTIVATE = 0x08000000        # clicarlo no le roba el foco a la ventana en la que escribe
@@ -21,6 +20,20 @@ if ES_WINDOWS:
     user32.GetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int]
     user32.SetWindowLongPtrW.restype = ctypes.c_ssize_t
     user32.SetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t]
+    # handles de 64 bits: sin restype/argtypes ctypes los trunca a int de 32
+    user32.GetForegroundWindow.restype = wintypes.HWND
+    user32.GetForegroundWindow.argtypes = []
+    user32.MonitorFromWindow.restype = wintypes.HMONITOR
+    user32.MonitorFromWindow.argtypes = [wintypes.HWND, wintypes.DWORD]
+    user32.GetMonitorInfoW.argtypes = [wintypes.HMONITOR, ctypes.c_void_p]
+    user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+    user32.IsWindowVisible.argtypes = [wintypes.HWND]
+    ENUM_PROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    user32.EnumWindows.argtypes = [ENUM_PROC, wintypes.LPARAM]
+    shell32 = ctypes.windll.shell32
+    GWL_STYLE = -16
+    WS_CAPTION = 0x00C00000
 
     class MONITORINFO(ctypes.Structure):
         _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT),
@@ -34,10 +47,13 @@ CLASES_ESCRITORIO = {"Progman", "WorkerW", "Shell_TrayWnd"}
 
 
 def preparar_ventana(hwnd: int) -> None:
+    """La ventana ya nace con Qt.WindowTransparentForInput: Qt la deja layered y atravesable como corresponde
+    (ponerle WS_EX_LAYERED a mano sin SetLayeredWindowAttributes la deja invisible). Aquí solo se le quita la
+    barra de tareas/Alt+Tab y que robe el foco."""
     if not ES_WINDOWS:
         return
     ex = user32.GetWindowLongPtrW(hwnd, GWL_EXSTYLE)
-    user32.SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT)
+    user32.SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)
 
 
 def atravesable(hwnd: int, si: bool) -> None:
@@ -60,9 +76,15 @@ def hay_pantalla_completa(propia: int) -> bool:
     """La ventana activa (juego, video, presentación) tapa todo su monitor."""
     if not ES_WINDOWS:
         return False
+    # lo que Windows mismo considera "no molestar": app a pantalla completa, D3D exclusivo o presentación
+    estado = ctypes.c_int(0)
+    if shell32.SHQueryUserNotificationState(ctypes.byref(estado)) == 0 and estado.value in (2, 3, 4):
+        return True
     hwnd = user32.GetForegroundWindow()
-    if not hwnd or hwnd == propia or _clase(hwnd) in CLASES_ESCRITORIO:
+    if not hwnd or int(hwnd) == int(propia or 0) or _clase(hwnd) in CLASES_ESCRITORIO:
         return False
+    if user32.GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_CAPTION:
+        return False      # con barra de título es una ventana maximizada, no pantalla completa (barra de tareas oculta)
     r = wintypes.RECT()
     if not user32.GetWindowRect(hwnd, ctypes.byref(r)):
         return False
@@ -80,7 +102,7 @@ def terminales_abiertas() -> set:
         return set()
     vistas = set()
 
-    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    @ENUM_PROC
     def cada(hwnd, _):
         if user32.IsWindowVisible(hwnd) and _clase(hwnd) in CLASES_TERMINAL:
             vistas.add(int(hwnd))

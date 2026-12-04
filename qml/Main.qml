@@ -6,7 +6,8 @@ import QtQuick.Window
 Window {
     id: root
     required property var sistema
-    flags: Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool | Qt.WindowDoesNotAcceptFocus
+    // nace atravesable (Qt la configura layered en Windows); app.py solo apaga/prende el paso de clics
+    flags: Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool | Qt.WindowDoesNotAcceptFocus | Qt.WindowTransparentForInput
     color: "transparent"
     visible: true
     title: "Claudito"
@@ -134,6 +135,7 @@ Window {
     }
     property bool interactivo: false
     onInteractivoChanged: sistema.setInteractivo(interactivo)
+    onActivoChanged: if (!activo) interactivo = false     // escondido no puede quedarse comiendo los clics
     Timer {
         interval: 60; repeat: true; running: root.activo
         onTriggered: root.interactivo = root.sobre(pet.hit, root.sistema.cursor) || (michi.here && root.sobre(michi.hit, root.sistema.cursor))

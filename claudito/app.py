@@ -83,6 +83,8 @@ class Sistema(QObject):
         self._full, self._oculto, self._cursor, self._terms = False, False, QPointF(-9999, -9999), 0
         self.ventana = None
         self._vistas = win.terminales_abiertas()
+        if self._estado.get("dia") != date.today().isoformat():
+            self._estado = {**self._estado, "minutos": 0}     # día nuevo: los frutos de ayer no se muestran
         psutil.cpu_percent(None)       # la primera lectura siempre da 0: se descarta
 
     # ---- propiedades que lee el QML ----
@@ -174,7 +176,7 @@ def main() -> int:
 
     avisos, errores = [], []
     def capturar(modo, ctx, msg):
-        if "qml" in msg.lower() or (ctx.file or "").endswith(".qml"):
+        if "qml" in msg.lower() or (ctx.file or "").endswith(".qml") or (ctx.category or "").startswith("qt.network"):
             avisos.append(msg)
         escribir(msg)
     qInstallMessageHandler(capturar)
@@ -226,7 +228,11 @@ def main() -> int:
         g = app.primaryScreen().availableGeometry()    # sin la barra de tareas
         ventana.setGeometry(g)
     ajustar()
-    app.primaryScreen().availableGeometryChanged.connect(lambda _: ajustar())
+    def seguir_pantalla(pantalla):
+        pantalla.availableGeometryChanged.connect(lambda _: ajustar())
+        ajustar()
+    seguir_pantalla(app.primaryScreen())
+    app.primaryScreenChanged.connect(seguir_pantalla)     # monitor externo, dock
     win.preparar_ventana(int(ventana.winId()))
 
     t = []
@@ -264,7 +270,10 @@ def main() -> int:
         def terminar():
             if args.captura:
                 ventana.grabWindow().save(args.captura)
-            app.exit(3 if errores else 2 if avisos else 0)
+            sin_clima = args.prueba >= 8 and ventana.property("wcode") == -1
+            if sin_clima:
+                escribir("el clima no llegó (¿falta el plugin TLS de Qt o no hay red?)")
+            app.exit(3 if errores else 2 if avisos else 4 if sin_clima else 0)
         QTimer.singleShot(int(args.prueba * 1000), terminar)
 
     codigo = app.exec()
