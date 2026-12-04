@@ -21,7 +21,7 @@ izquierdo, encima de todo, y solo atrapan el mouse cuando el cursor está sobre 
 
 ## Desarrollo
 
-El QML de Claudito vive en `~/dotfiles/quickshell` (fuente única). `./sincronizar.sh` copia
+El QML de Claudito vive en `~/grafito-rice/quickshell` (fuente única). `./sincronizar.sh` copia
 `Pet.qml`, `Buddy.qml` y `PixelTree.qml` a `qml/`.
 
 ```bash
