@@ -1,0 +1,115 @@
+"""Win32 por ctypes. Fuera de Windows todo es no-op, para poder correr y probar la app en Linux."""
+import sys
+
+from .logica import es_pantalla_completa
+
+ES_WINDOWS = sys.platform == "win32"
+
+if ES_WINDOWS:
+    import ctypes
+    import winreg
+    from ctypes import wintypes
+
+    user32 = ctypes.windll.user32
+    GWL_EXSTYLE = -20
+    WS_EX_LAYERED = 0x00080000
+    WS_EX_TRANSPARENT = 0x00000020
+    WS_EX_TOOLWINDOW = 0x00000080        # sin botón en la barra de tareas ni en Alt+Tab
+    WS_EX_NOACTIVATE = 0x08000000        # clicarlo no le roba el foco a la ventana en la que escribe
+    MONITOR_DEFAULTTONEAREST = 2
+    user32.GetWindowLongPtrW.restype = ctypes.c_ssize_t
+    user32.GetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int]
+    user32.SetWindowLongPtrW.restype = ctypes.c_ssize_t
+    user32.SetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t]
+
+    class MONITORINFO(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT),
+                    ("rcWork", wintypes.RECT), ("dwFlags", wintypes.DWORD)]
+
+RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+NOMBRE_RUN = "Claudito"
+# Windows Terminal y la consola clásica (cmd, PowerShell)
+CLASES_TERMINAL = {"CASCADIA_HOSTING_WINDOW_CLASS", "ConsoleWindowClass"}
+CLASES_ESCRITORIO = {"Progman", "WorkerW", "Shell_TrayWnd"}
+
+
+def preparar_ventana(hwnd: int) -> None:
+    if not ES_WINDOWS:
+        return
+    ex = user32.GetWindowLongPtrW(hwnd, GWL_EXSTYLE)
+    user32.SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT)
+
+
+def atravesable(hwnd: int, si: bool) -> None:
+    """si=True: los clics pasan a lo de abajo. Se apaga solo mientras el cursor está sobre Claudito o Michi."""
+    if not ES_WINDOWS:
+        return
+    ex = user32.GetWindowLongPtrW(hwnd, GWL_EXSTYLE)
+    nuevo = ex | WS_EX_TRANSPARENT if si else ex & ~WS_EX_TRANSPARENT
+    if nuevo != ex:
+        user32.SetWindowLongPtrW(hwnd, GWL_EXSTYLE, nuevo)
+
+
+def _clase(hwnd) -> str:
+    buf = ctypes.create_unicode_buffer(256)
+    user32.GetClassNameW(hwnd, buf, 256)
+    return buf.value
+
+
+def hay_pantalla_completa(propia: int) -> bool:
+    """La ventana activa (juego, video, presentación) tapa todo su monitor."""
+    if not ES_WINDOWS:
+        return False
+    hwnd = user32.GetForegroundWindow()
+    if not hwnd or hwnd == propia or _clase(hwnd) in CLASES_ESCRITORIO:
+        return False
+    r = wintypes.RECT()
+    if not user32.GetWindowRect(hwnd, ctypes.byref(r)):
+        return False
+    mi = MONITORINFO()
+    mi.cbSize = ctypes.sizeof(MONITORINFO)
+    if not user32.GetMonitorInfoW(user32.MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), ctypes.byref(mi)):
+        return False
+    m = mi.rcMonitor
+    return es_pantalla_completa((r.left, r.top, r.right, r.bottom), (m.left, m.top, m.right, m.bottom))
+
+
+def terminales_abiertas() -> set:
+    """Identificadores de las ventanas visibles de terminal."""
+    if not ES_WINDOWS:
+        return set()
+    vistas = set()
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def cada(hwnd, _):
+        if user32.IsWindowVisible(hwnd) and _clase(hwnd) in CLASES_TERMINAL:
+            vistas.add(int(hwnd))
+        return True
+
+    user32.EnumWindows(cada, 0)
+    return vistas
+
+
+def inicio_automatico() -> bool:
+    if not ES_WINDOWS:
+        return False
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
+            winreg.QueryValueEx(k, NOMBRE_RUN)
+            return True
+    except OSError:
+        return False
+
+
+def poner_inicio_automatico(si: bool) -> None:
+    """Solo tiene sentido en el .exe empaquetado: sys.executable es el propio Claudito.exe."""
+    if not ES_WINDOWS or not getattr(sys, "frozen", False):
+        return
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
+        if si:
+            winreg.SetValueEx(k, NOMBRE_RUN, 0, winreg.REG_SZ, f'"{sys.executable}"')
+        else:
+            try:
+                winreg.DeleteValue(k, NOMBRE_RUN)
+            except FileNotFoundError:
+                pass
