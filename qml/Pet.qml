@@ -313,7 +313,7 @@ Item {
         : ["sudo make me a sandwich", "ls, ls, ls", "pacman -Syu y que sea lo que Dios quiera", "grep -r 'bug' .", "htop: todo en verde",
            "chmod 777… NO", "fish o zsh, esa es la cuestión"])
     readonly property var chatLines: ["Michi, ¿viste el commit de " + owner + "?", "¿sabías que los gatos duermen 16 h?", "hoy aprendí un atajo nuevo",
-        "¿jugamos a algo?", "el árbol tiene frutos nuevos", "¿te gusta esta canción?", "dicen que va a llover", "¿qué tal tu día, Michi?"]
+        "¿jugamos a algo?", "¿te gusta esta canción?", "dicen que va a llover", "¿qué tal tu día, Michi?"]
     readonly property var michiLines: ["miau", "mrrr… sí", "miau miau (traducción: claro)", "prrr", "¿mrrr?", "*bosteza*", "miau, totalmente"]
     readonly property var tips: [
         "20-20-20: cada 20 min mira algo a 6 m durante 20 s", "espalda recta y la pantalla a la altura de los ojos",

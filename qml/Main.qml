@@ -67,6 +67,7 @@ Window {
     readonly property real lado: Math.round(Math.max(220, Math.min(360, height * 0.36)))
     PixelTree {
         id: tree
+        visible: false   // sin árbol (2026-12-06): solo Claudito y Michi
         x: 4; y: root.height - root.lado * 0.88
         width: root.lado; height: root.lado
         animate: root.activo
@@ -82,6 +83,7 @@ Window {
         id: pet
         anchors.fill: parent
         tree: tree
+        treeCovered: true   // sin árbol: vive en las ventanas y en el piso
         windows: true
         owner: root.sistema.nombre
         city: root.sistema.ciudad
@@ -102,7 +104,7 @@ Window {
         temp: root.wtemp
         night: root.noche
         season: root.estacion
-        fruits: root.sistema.frutos
+        fruits: 0
         streak: root.sistema.racha
         focusMin: root.sistema.minutos
         wcode: root.wcode
@@ -116,10 +118,8 @@ Window {
         beat: root.sistema.golpes
         kick: root.sistema.kick
         level: root.sistema.nivel
-        // aquí el árbol va encima de las ventanas (en Linux, debajo): nunca queda tapado, y una ventana
-        // detrás del árbol no le quita el suelo ni sirve de cornisa
-        ledges: root.sistema.cornisas.filter(root.fueraDelArbol)
-        wins: root.sistema.ventanas.filter(root.fueraDelArbol)
+        ledges: root.sistema.cornisas
+        wins: root.sistema.ventanas
         buddy: michi
     }
     Buddy {
