@@ -56,3 +56,52 @@ def test_nuevas_solo_las_que_no_estaban():
     assert nuevas({1, 2}, {1, 2, 3}) == {3}
     assert nuevas({1, 2}, {2}) == set()
     assert nuevas(set(), {5}) == {5}
+
+
+# ---- música y ventanas ----
+from claudito.logica import Pulso, cornisas, linea_en, parse_lrc, posicion
+
+
+def test_lrc_varias_marcas_y_etiquetas():
+    l = parse_lrc("[ar:Alguien]\n[00:05.50]hola\r\n[00:01.00][01:00.00] coro \n[00:03:20]dos puntos\nsin marca")
+    assert l == [(1.0, "coro"), (3.2, "dos puntos"), (5.5, "hola"), (60.0, "coro")]
+
+
+def test_lrc_vacio_o_texto_que_parece_marca_pero_no():
+    assert parse_lrc("") == [] and parse_lrc(None) == []
+    assert parse_lrc("la hora es [12:30 pm]\n[ab:cd] nada") == []      # parece marca, no es
+
+
+def test_linea_en_busca_la_ultima_que_ya_sono():
+    l = [(1.0, "a"), (3.0, "b"), (5.0, "c")]
+    assert linea_en(l, 0.5) == "" and linea_en(l, 1.0) == "a" and linea_en(l, 4.9) == "b" and linea_en(l, 99) == "c"
+    assert linea_en([], 3) == ""
+
+
+def test_posicion_extrapola_solo_si_suena_y_es_creible():
+    assert posicion(10.0, 2.5, True, 200) == 12.5
+    assert posicion(10.0, 2.5, False, 200) == 10.0
+    assert posicion(10.0, 1e9, True, 200) == 10.0        # fecha "1601" de apps que no la llenan
+    assert posicion(10.0, -3, True, 200) == 10.0
+
+
+def test_pulso_detecta_golpes_y_no_en_ruido_parejo():
+    p = Pulso()
+    t = 0.0
+    for _ in range(40):                                  # ruido parejo: sin golpes
+        assert p.oir(0.2, t) is None
+        t += 0.033
+    assert p.oir(0.8, t) is not None                     # golpe
+    assert p.oir(0.8, t + 0.05) is None                  # demasiado pegado al anterior
+    q = Pulso()
+    assert all(q.oir(0.0, i * 0.033) is None for i in range(30))   # silencio
+
+
+def test_cornisas_anchas_bajas_y_sin_nada_encima():
+    a = {"addr": "a", "x1": 100, "x2": 600, "y": 300, "h": 400}
+    angosta = {"addr": "b", "x1": 700, "x2": 850, "y": 300, "h": 300}
+    maximizada = {"addr": "c", "x1": 0, "x2": 1900, "y": 0, "h": 1000}
+    assert [w["addr"] for w in cornisas([a, angosta])] == ["a"]
+    encima = {"addr": "d", "x1": 200, "x2": 500, "y": 150, "h": 200}      # tapa el borde de a
+    assert [w["addr"] for w in cornisas([a, encima])] == ["d"]
+    assert cornisas([maximizada]) == []

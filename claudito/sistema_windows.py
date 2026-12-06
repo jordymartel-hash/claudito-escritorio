@@ -34,6 +34,12 @@ if ES_WINDOWS:
     shell32 = ctypes.windll.shell32
     GWL_STYLE = -16
     WS_CAPTION = 0x00C00000
+    user32.IsIconic.argtypes = [wintypes.HWND]
+    user32.GetWindowTextLengthW.argtypes = [wintypes.HWND]
+    dwmapi = ctypes.windll.dwmapi
+    dwmapi.DwmGetWindowAttribute.argtypes = [wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD]
+    DWMWA_EXTENDED_FRAME_BOUNDS = 9      # el borde visible, sin la sombra invisible de Windows 10/11
+    DWMWA_CLOAKED = 14                   # en otro escritorio virtual o app de la tienda suspendida
 
     class MONITORINFO(ctypes.Structure):
         _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT),
@@ -110,6 +116,37 @@ def terminales_abiertas() -> set:
 
     user32.EnumWindows(cada, 0)
     return vistas
+
+
+def ventanas(propia: int) -> list:
+    """Ventanas normales a la vista, de la de más arriba a la de más abajo: (hwnd, izq, arriba, der, abajo, clase)."""
+    if not ES_WINDOWS:
+        return []
+    out = []
+
+    @ENUM_PROC
+    def cada(hwnd, _):
+        if (int(hwnd) == int(propia or 0) or not user32.IsWindowVisible(hwnd) or user32.IsIconic(hwnd)
+                or not user32.GetWindowTextLengthW(hwnd)
+                or user32.GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOOLWINDOW):
+            return True
+        c = _clase(hwnd)
+        if c in CLASES_ESCRITORIO:
+            return True
+        oculta = wintypes.DWORD(0)
+        dwmapi.DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, ctypes.byref(oculta), ctypes.sizeof(oculta))
+        if oculta.value:
+            return True
+        r = wintypes.RECT()
+        if (dwmapi.DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, ctypes.byref(r), ctypes.sizeof(r)) != 0
+                and not user32.GetWindowRect(hwnd, ctypes.byref(r))):
+            return True
+        if r.right > r.left and r.bottom > r.top:
+            out.append((int(hwnd), r.left, r.top, r.right, r.bottom, c))
+        return True
+
+    user32.EnumWindows(cada, 0)
+    return out
 
 
 def inicio_automatico() -> bool:

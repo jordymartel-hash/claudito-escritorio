@@ -59,6 +59,10 @@ Window {
     }
     readonly property bool lluvia: (wcode >= 61 && wcode <= 67) || (wcode >= 80 && wcode <= 82) || wcode >= 95
 
+    function fueraDelArbol(l) {
+        return l.x1 >= tree.x + tree.width || l.x2 <= tree.x || l.y + l.h <= tree.y || l.y >= tree.y + tree.height;
+    }
+
     // ---- el árbol: abajo a la izquierda, con los pies justo sobre la barra de tareas ----
     readonly property real lado: Math.round(Math.max(220, Math.min(360, height * 0.36)))
     PixelTree {
@@ -105,6 +109,17 @@ Window {
         wdesc: root.wdesc
         whours: root.whours
         termOpen: root.sistema.terminales > 0
+        // música de Windows (SMTC + medidor de audio + LRCLIB), como Media/Cava/Lyrics en el escritorio
+        music: root.sistema.sonando
+        track: root.sistema.cancion
+        lyric: root.sistema.letra
+        beat: root.sistema.golpes
+        kick: root.sistema.kick
+        level: root.sistema.nivel
+        // aquí el árbol va encima de las ventanas (en Linux, debajo): nunca queda tapado, y una ventana
+        // detrás del árbol no le quita el suelo ni sirve de cornisa
+        ledges: root.sistema.cornisas.filter(root.fueraDelArbol)
+        wins: root.sistema.ventanas.filter(root.fueraDelArbol)
         buddy: michi
     }
     Buddy {

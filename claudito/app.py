@@ -17,7 +17,8 @@ from PySide6.QtQuick import QQuickWindow, QSGRendererInterface
 from PySide6.QtWidgets import QApplication, QInputDialog, QMenu, QSystemTrayIcon
 
 from . import sistema_windows as win
-from .logica import actualizar_estado, frutos, nuevas
+from .logica import actualizar_estado, cornisas, frutos, nuevas
+from .musica import Musica
 
 # por defecto: Lima (cambiable en config.json, junto al estado)
 CONFIG_INICIAL = {"nombre": "", "ciudad": "Lima", "lat": -12.05, "lon": -77.04}
@@ -75,6 +76,9 @@ class Sistema(QObject):
     llamarMichi = Signal()
     pedirPronostico = Signal()
     pruebaAccion = Signal(str)
+    musicaCambio = Signal()
+    ritmoCambio = Signal()
+    ventanasCambio = Signal()
 
     def __init__(self, config: dict, estado: dict, ruta_estado: Path):
         super().__init__()
@@ -83,6 +87,9 @@ class Sistema(QObject):
         self._full, self._oculto, self._cursor, self._terms = False, False, QPointF(-9999, -9999), 0
         self.ventana = None
         self._vistas = win.terminales_abiertas()
+        self._wins, self._cornisas = [], []
+        self.musica = Musica()
+        self._mus, self._golpes, self._kick = (False, "", ""), 0, 0.0
         if self._estado.get("dia") != date.today().isoformat():
             self._estado = {**self._estado, "minutos": 0}     # día nuevo: los frutos de ayer no se muestran
         psutil.cpu_percent(None)       # la primera lectura siempre da 0: se descarta
@@ -105,6 +112,14 @@ class Sistema(QObject):
     racha = Property(int, lambda s: int(s._estado.get("racha", 0)), notify=cambio)
     minutos = Property(int, lambda s: int(s._estado.get("minutos", 0)), notify=cambio)
     cursor = Property(QPointF, lambda s: s._cursor, notify=cursorCambio)
+    sonando = Property(bool, lambda s: s._mus[0], notify=musicaCambio)
+    cancion = Property(str, lambda s: s._mus[1], notify=musicaCambio)
+    letra = Property(str, lambda s: s._mus[2], notify=musicaCambio)
+    golpes = Property(int, lambda s: s._golpes, notify=ritmoCambio)
+    kick = Property(float, lambda s: s._kick, notify=ritmoCambio)
+    nivel = Property(float, lambda s: s.musica.nivel, notify=ritmoCambio)
+    ventanas = Property("QVariantList", lambda s: s._wins, notify=ventanasCambio)
+    cornisas = Property("QVariantList", lambda s: s._cornisas, notify=ventanasCambio)
 
     @Slot(bool)
     def setInteractivo(self, si: bool) -> None:
@@ -147,6 +162,40 @@ class Sistema(QObject):
             self.cambio.emit()
         if abiertas:
             self.terminalAbierta.emit()
+        self.leer_cornisas()
+
+    def leer_cornisas(self) -> None:
+        if self.ventana is None:
+            return
+        # Win32 da píxeles físicos y Qt lógicos
+        # shortcut: divide por la escala del monitor principal (origen 0,0); en un 2.º monitor con otra escala se corre
+        k = self.ventana.screen().devicePixelRatio() if self.ventana.screen() else 1.0
+        ox, oy, w, h = self.ventana.x(), self.ventana.y(), self.ventana.width(), self.ventana.height()
+        arriba = None
+        wins = []
+        for hwnd, izq, sup, der, inf, clase in win.ventanas(int(self.ventana.winId())):
+            x1, x2, y, y2 = izq / k - ox, der / k - ox, sup / k - oy, inf / k - oy
+            if x2 <= 0 or x1 >= w or y2 <= 0 or y >= h:
+                continue                     # en otro monitor
+            arriba = arriba or hwnd
+            wins.append({"addr": str(hwnd), "x1": round(x1), "x2": round(x2), "y": round(y), "h": round(y2 - y),
+                         "cls": clase, "focus": hwnd == arriba})
+        if wins != self._wins:
+            self._wins, self._cornisas = wins, cornisas(wins)
+            self.ventanasCambio.emit()
+
+    def leer_musica(self) -> None:
+        m = self.musica
+        mus = (m.sonando, m.titulo if m.sonando else "", m.linea())
+        if mus != self._mus:
+            self._mus = mus
+            self.musicaCambio.emit()
+
+    def leer_ritmo(self) -> None:
+        g, k = self.musica.golpes, round(self.musica.kick, 2)
+        if g != self._golpes or k != self._kick:
+            self._golpes, self._kick = g, k
+            self.ritmoCambio.emit()
 
     def contar_minuto(self) -> None:
         if self._oculto or self._full:
@@ -215,6 +264,7 @@ def main() -> int:
 
     sistema = Sistema(config, leer_json(ruta_estado, {}), ruta_estado)
     sistema.leer_stats()
+    sistema.musica.iniciar()
 
     engine = QQmlApplicationEngine()
     engine.setInitialProperties({"sistema": sistema})
@@ -236,7 +286,8 @@ def main() -> int:
     win.preparar_ventana(int(ventana.winId()))
 
     t = []
-    for ms, fn in [(50, sistema.leer_cursor), (3000, sistema.leer_stats), (1500, sistema.leer_ventanas), (60000, sistema.contar_minuto)]:
+    for ms, fn in [(50, sistema.leer_cursor), (3000, sistema.leer_stats), (500, sistema.leer_ventanas), (60000, sistema.contar_minuto),
+                  (250, sistema.leer_musica), (33, sistema.leer_ritmo)]:
         tm = QTimer(interval=ms)
         tm.timeout.connect(fn)
         tm.start()
@@ -270,6 +321,13 @@ def main() -> int:
         def terminar():
             if args.captura:
                 ventana.grabWindow().save(args.captura)
+            sistema.leer_cornisas()
+            escribir(f"ventanas: {len(sistema.ventanas)}, cornisas: {len(sistema.cornisas)}, "
+                     f"música: {'suena ' + sistema.cancion if sistema.sonando else 'nada'}")
+            for e in sistema.musica.errores:
+                escribir(e)
+                if e.startswith("falta"):          # el .exe salió sin winrt/pycaw: eso sí es un error
+                    errores.append(e)
             sin_clima = args.prueba >= 8 and ventana.property("wcode") == -1
             if sin_clima:
                 escribir("el clima no llegó (¿falta el plugin TLS de Qt o no hay red?)")
